@@ -1,0 +1,151 @@
+version: '3.8'
+
+services:
+
+  # ─────────────────────────────────────────
+  # BASES DE DATOS
+  # ─────────────────────────────────────────
+
+  db-inventario:
+    image: postgres:15-alpine
+    container_name: dollpins-db-inventario
+    environment:
+      POSTGRES_DB: db_inventario
+      POSTGRES_USER: dollpins
+      POSTGRES_PASSWORD: dollpins123
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata-inventario:/var/lib/postgresql/data
+      - ./init-db/inventario.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - dollpins-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dollpins -d db_inventario"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  db-ordenes:
+    image: postgres:15-alpine
+    container_name: dollpins-db-ordenes
+    environment:
+      POSTGRES_DB: db_ordenes
+      POSTGRES_USER: dollpins
+      POSTGRES_PASSWORD: dollpins123
+    ports:
+      - "5434:5432"
+    volumes:
+      - pgdata-ordenes:/var/lib/postgresql/data
+      - ./init-db/ordenes.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - dollpins-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dollpins -d db_ordenes"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  db-notificaciones:
+    image: postgres:15-alpine
+    container_name: dollpins-db-notificaciones
+    environment:
+      POSTGRES_DB: db_notificaciones
+      POSTGRES_USER: dollpins
+      POSTGRES_PASSWORD: dollpins123
+    ports:
+      - "5435:5432"
+    volumes:
+      - pgdata-notificaciones:/var/lib/postgresql/data
+      - ./init-db/notificaciones.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - dollpins-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dollpins -d db_notificaciones"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ─────────────────────────────────────────
+  # MICROSERVICIOS
+  # ─────────────────────────────────────────
+
+  ms-inventario:
+    build: ./ms-inventario
+    container_name: dollpins-ms-inventario
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db-inventario:5432/db_inventario
+      SPRING_DATASOURCE_USERNAME: dollpins
+      SPRING_DATASOURCE_PASSWORD: dollpins123
+      SERVER_PORT: 8081
+    ports:
+      - "8081:8081"
+    depends_on:
+      db-inventario:
+        condition: service_healthy
+    networks:
+      - dollpins-net
+
+  ms-ordenes:
+    build: ./ms-ordenes
+    container_name: dollpins-ms-ordenes
+    environment:
+      DB_HOST: db-ordenes
+      DB_PORT: 5432
+      DB_NAME: db_ordenes
+      DB_USER: dollpins
+      DB_PASSWORD: dollpins123
+      PORT: 8082
+    ports:
+      - "8082:8082"
+    depends_on:
+      db-ordenes:
+        condition: service_healthy
+    networks:
+      - dollpins-net
+    volumes:
+    - ./ms-ordenes/src/:/app/src/
+
+  ms-notificaciones:
+    build: ./ms-notificaciones
+    container_name: dollpins-ms-notificaciones
+    environment:
+      DB_HOST: db-notificaciones
+      DB_PORT: 5432
+      DB_NAME: db_notificaciones
+      DB_USER: dollpins
+      DB_PASSWORD: dollpins123
+      PORT: 8083
+    ports:
+      - "8083:8083"
+    depends_on:
+      db-notificaciones:
+        condition: service_healthy
+    networks:
+      - dollpins-net
+
+  orchestrator:
+    build: ./orchestrator
+    container_name: dollpins-orchestrator
+    environment:
+      MS_INVENTARIO_URL: http://ms-inventario:8081
+      MS_ORDENES_URL: http://ms-ordenes:8082
+      MS_NOTIFICACIONES_URL: http://ms-notificaciones:8083
+      PORT: 3000
+    ports:
+      - "3000:3000"
+    depends_on:
+      - ms-inventario
+      - ms-ordenes
+      - ms-notificaciones
+    networks:
+      - dollpins-net
+
+networks:
+  dollpins-net:
+    driver: bridge
+
+volumes:
+  pgdata-inventario:
+  pgdata-ordenes:
+  pgdata-notificaciones:
